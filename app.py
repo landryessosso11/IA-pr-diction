@@ -373,8 +373,7 @@ with st.expander("🎲 Cotes bookmakers (optionnel — prioritaire)"):
     c4, c5 = st.columns(2)
     odds_over = c4.number_input("Over 2.5", min_value=0.0, value=0.0, step=0.01)
     odds_under = c5.number_input("Under 2.5", min_value=0.0, value=0.0, step=0.01)
-
-m_ens = None
+    
 if st.button("Prédire le score"):
     if not team_a.strip() or not team_b.strip():
         st.warning("Saisis les noms des deux équipes.")
@@ -426,6 +425,7 @@ if st.button("Prédire le score"):
         m_mc = model_monte_carlo(lam_a, lam_b)
         m_ens = model_ensemble([m_dc, m_nb, m_tw, m_mc], repeated_a)
 
+       m_ens = model_ensemble([m_dc, m_nb, m_tw, m_mc], repeated_a) 
         models = {
             "Dixon-Coles": m_dc,
             "Negative Binomial": m_nb,
