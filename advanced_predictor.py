@@ -12,13 +12,27 @@ def poisson_pmf(k, lam):
         return 1.0 if k == 0 else 0.0
     return math.exp(-lam) * (lam ** k) / math.factorial(k)
 
-def nb_pmf(k, mu, r=4.0):
+def poisson_random(lam):
+    L = math.exp(-lam)
+    k = 0
+    p = 1.0
+    while True:
+        k += 1
+        p *= random.random()
+        if p <= L:
+            return k - 1
+
+def nb_pmf(k, mu, r=6.0):
     if mu <= 0:
         return 1.0 if k == 0 else 0.0
     p = mu / (mu + r)
     return (math.gamma(k + r) / (math.gamma(k + 1) * math.gamma(r))) * ((1 - p) ** r) * (p ** k)
 
-def dixon_coles_tau(x, y, lambda_h, lambda_a, rho=-0.05):
+def score_pmf(k, mu):
+    """Mélange contrôlé : 75% Poisson + 25% Negative Binomial."""
+    return 0.75 * poisson_pmf(k, mu) + 0.25 * nb_pmf(k, mu, r=6.0)
+
+def dixon_coles_tau(x, y, lambda_h, lambda_a, rho=-0.03):
     if x == 0 and y == 0:
         return 1 - lambda_h * lambda_a * rho
     if x == 0 and y == 1:
@@ -203,7 +217,7 @@ class OddsFetcher:
             return None
         return None
 
-def calibrate_lambdas(odds, max_goals=6):
+def calibrate_lambdas(odds, max_goals=8):
     if not odds:
         return None
     ph = 1 / odds["home"]
@@ -218,7 +232,7 @@ def calibrate_lambdas(odds, max_goals=6):
         p_over = po / (po + pu)
 
     best = None
-    vals = [0.4 + 0.2 * i for i in range(17)]
+    vals = [0.3 + 0.2 * i for i in range(15)]
     for la in vals:
         for lb in vals:
             a_win = 0.0
@@ -262,15 +276,19 @@ def estimate_strengths(all_matches):
         goals_against[m["home_name"]].append(m["away_score"])
         goals_for[m["away_name"]].append(m["away_score"])
         goals_against[m["away_name"]].append(m["home_score"])
+    total_goals = sum(sum(v) for v in goals_for.values())
+    n_team_matches = sum(len(v) for v in goals_for.values())
+    global_avg = total_goals / n_team_matches if n_team_matches else 1.3
+    global_avg = max(0.8, min(1.8, global_avg))
     strengths = {}
     for team in goals_for:
         gf = sum(goals_for[team]) / len(goals_for[team])
         ga = sum(goals_against[team]) / len(goals_against[team])
         strengths[team] = {
-            "attack": max(0.4, gf),
-            "defense": max(0.4, ga)
+            "attack": max(0.3, min(2.5, gf / global_avg)),
+            "defense": max(0.3, min(2.5, ga / global_avg))
         }
-    return strengths
+    return strengths, global_avg
 
 def compute_momentum(matches, team_name, decay=0.9):
     team_matches = [m for m in matches
@@ -290,7 +308,7 @@ def compute_momentum(matches, team_name, decay=0.9):
         wsum += w
     if wsum == 0:
         return 1.0
-    return max(0.6, min(1.4, 1.0 + (ws / wsum) * 0.08))
+    return max(0.85, min(1.15, 1.0 + (ws / wsum) * 0.04))
 
 def aggregate_team_stats(matches, team_name):
     stats_list = []
@@ -326,11 +344,12 @@ def analyze_squad(players):
     attack_sum = 0.0
     rating_sum = 0.0
     top = []
+    n = max(1, len(players))
     for p in players:
         goals = p.get("goals", 0) or 0
         assists = p.get("assists", 0) or 0
-        rating = p.get("rating", 0.0) or 0.0
-        attack_sum += goals * 0.6 + assists * 0.4
+        rating = float(p.get("rating", 0.0) or 0.0)
+        attack_sum += goals * 0.5 + assists * 0.3
         rating_sum += rating
         top.append({
             "name": p.get("name", "?"),
@@ -339,9 +358,10 @@ def analyze_squad(players):
             "rating": round(rating, 2)
         })
     top.sort(key=lambda x: (x["goals"] + x["assists"], x["rating"]), reverse=True)
-    n = max(1, len(players))
-    attack_factor = 1.0 + min(0.30, attack_sum / (n * 5))
-    defense_factor = 1.0 + min(0.20, rating_sum / (n * 20))
+    avg_attack = attack_sum / n
+    avg_rating = rating_sum / n
+    attack_factor = 1.0 + min(0.08, max(-0.05, avg_attack / 15.0))
+    defense_factor = 1.0 + min(0.06, max(-0.04, (avg_rating - 6.8) / 20.0))
     return {"attack": attack_factor, "defense": defense_factor, "top": top[:5]}
 
 def _simulate_all(team_a, team_b, years):
@@ -349,27 +369,29 @@ def _simulate_all(team_a, team_b, years):
     random.seed(seed)
     out = []
     base = datetime.now() - timedelta(days=365 * years)
-    num = years * 20
+    num = max(12, years * 12)
     for i in range(num):
         home = team_a if i % 2 == 0 else team_b
         away = team_b if i % 2 == 0 else team_a
-        hg = random.randint(0, 4)
-        ag = random.randint(0, 4)
+        lam_h = max(0.4, min(2.6, random.gauss(1.4, 0.25)))
+        lam_a = max(0.3, min(2.4, random.gauss(1.15, 0.25)))
+        hg = min(7, poisson_random(lam_h))
+        ag = min(7, poisson_random(lam_a))
         stats_h = {
-            "passes": random.randint(250, 650),
-            "corners": random.randint(1, 10),
-            "shots_on_target": random.randint(1, 8),
-            "shots_off_target": random.randint(2, 12),
-            "yellow_cards": random.randint(0, 5),
-            "fouls": random.randint(8, 22),
+            "passes": random.randint(280, 620),
+            "corners": random.randint(2, 9),
+            "shots_on_target": random.randint(2, 7),
+            "shots_off_target": random.randint(4, 11),
+            "yellow_cards": random.randint(0, 4),
+            "fouls": random.randint(9, 20),
         }
         stats_a = {
-            "passes": random.randint(250, 650),
-            "corners": random.randint(1, 10),
-            "shots_on_target": random.randint(1, 8),
-            "shots_off_target": random.randint(2, 12),
-            "yellow_cards": random.randint(0, 5),
-            "fouls": random.randint(8, 22),
+            "passes": random.randint(260, 600),
+            "corners": random.randint(1, 8),
+            "shots_on_target": random.randint(1, 6),
+            "shots_off_target": random.randint(3, 10),
+            "yellow_cards": random.randint(0, 4),
+            "fouls": random.randint(9, 20),
         }
         out.append({
             "date": base + timedelta(days=i * (365 * years // num)),
@@ -390,13 +412,14 @@ def advanced_predict(team_a, team_b, years=3, weather="clear",
                      manual_odds=None, enable_scraping=True):
     client = SofascoreClient()
     id_a = id_b = None
+    name_a, name_b = team_a, team_b
     if enable_scraping:
         res_a = client.search_team(team_a)
         res_b = client.search_team(team_b)
         if res_a:
-            id_a = res_a[0]
+            id_a, name_a = res_a
         if res_b:
-            id_b = res_b[0]
+            id_b, name_b = res_b
 
     matches_a = client.team_matches(id_a, years) if id_a else []
     matches_b = client.team_matches(id_b, years) if id_b else []
@@ -416,14 +439,15 @@ def advanced_predict(team_a, team_b, years=3, weather="clear",
     used_simulation = False
     if not all_matches:
         all_matches = _simulate_all(team_a, team_b, years)
+        name_a, name_b = team_a, team_b
         used_simulation = True
 
-    strengths = estimate_strengths(all_matches)
-    sa = strengths.get(team_a, {"attack": 1.2, "defense": 1.1})
-    sb = strengths.get(team_b, {"attack": 1.1, "defense": 1.2})
+    strengths, global_avg = estimate_strengths(all_matches)
+    sa = strengths.get(name_a, {"attack": 1.0, "defense": 1.0})
+    sb = strengths.get(name_b, {"attack": 1.0, "defense": 1.0})
 
-    mom_a = compute_momentum(all_matches, team_a)
-    mom_b = compute_momentum(all_matches, team_b)
+    mom_a = compute_momentum(all_matches, name_a)
+    mom_b = compute_momentum(all_matches, name_b)
 
     players_a = client.top_players(id_a) if (id_a and not used_simulation) else None
     players_b = client.top_players(id_b) if (id_b and not used_simulation) else None
@@ -443,12 +467,14 @@ def advanced_predict(team_a, team_b, years=3, weather="clear",
 
     if lambdas_from_odds:
         lambda_a, lambda_b = lambdas_from_odds
+        lambda_a = max(0.25, min(3.2, lambda_a))
+        lambda_b = max(0.25, min(3.2, lambda_b))
         source_lambda = f"Côtes ({odds_source})"
     else:
-        lambda_a = sa["attack"] * sb["defense"] * 1.15 * mom_a * squad_a["attack"]
-        lambda_b = sb["attack"] * sa["defense"] * mom_b * squad_b["attack"]
-        lambda_a = max(0.4, min(4.5, lambda_a))
-        lambda_b = max(0.4, min(4.5, lambda_b))
+        lambda_a = global_avg * sa["attack"] * sb["defense"] * 1.10 * mom_a * squad_a["attack"] / max(0.9, squad_b["defense"])
+        lambda_b = global_avg * sb["attack"] * sa["defense"] * mom_b * squad_b["attack"] / max(0.9, squad_a["defense"])
+        lambda_a = max(0.25, min(3.0, lambda_a))
+        lambda_b = max(0.25, min(3.0, lambda_b))
         source_lambda = "Stats 3 ans + momentum + effectifs"
 
     weather_f = {"clear": 1.0, "rain": 0.93, "windy": 0.95,
@@ -456,13 +482,12 @@ def advanced_predict(team_a, team_b, years=3, weather="clear",
     lambda_a *= weather_f
     lambda_b *= weather_f
 
-    r = 3.5
-    max_goals = 6
+    max_goals = 8
     matrix = []
     for i in range(max_goals + 1):
         row = []
         for j in range(max_goals + 1):
-            p = nb_pmf(i, lambda_a, r) * nb_pmf(j, lambda_b, r)
+            p = score_pmf(i, lambda_a) * score_pmf(j, lambda_b)
             p *= dixon_coles_tau(i, j, lambda_a, lambda_b)
             row.append(p)
         matrix.append(row)
@@ -484,9 +509,9 @@ def advanced_predict(team_a, team_b, years=3, weather="clear",
     draw = sum(matrix[i][i] for i in range(max_goals + 1)) * 100
     b_win = 100 - a_win - draw
 
-    team_stats_a = aggregate_team_stats(all_matches, team_a)
-    team_stats_b = aggregate_team_stats(all_matches, team_b)
-    repeated, h2h_label = get_repeated_scores(all_matches, team_a, team_b)
+    team_stats_a = aggregate_team_stats(all_matches, name_a)
+    team_stats_b = aggregate_team_stats(all_matches, name_b)
+    repeated, h2h_label = get_repeated_scores(all_matches, name_a, name_b)
 
     return {
         "top_scores": scores[:15],
@@ -494,7 +519,7 @@ def advanced_predict(team_a, team_b, years=3, weather="clear",
         "lambdas": (lambda_a, lambda_b),
         "momentum": (mom_a, mom_b),
         "squads": {"A": squad_a, "B": squad_b},
-        "odds": odds,
+         "odds": odds,
         "odds_source": odds_source,
         "source_lambda": source_lambda,
         "n_matches": len(all_matches),
