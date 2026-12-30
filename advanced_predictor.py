@@ -530,4 +530,3 @@ def advanced_predict(team_a, team_b, years=3, weather="clear",
         "weather_impact": weather_f,
         "used_simulation": used_simulation,
     }
-          
