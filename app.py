@@ -485,23 +485,24 @@ if st.button("Prédire le score"):
                 if scores:
                     (bi, bj), bp = scores[0]
                     st.success(f"Top : {team_a} {bi}-{bj} {team_b} ({bp:.2f}%)")
-
-        # Consensus final = Ensemble
-        scores_ens = []
-        for i in range(len(m_ens)):
-            for j in range(len(m_ens[i])):
-                p = m_ens[i][j] * 100
-                if p > 0.3:
+                    # Consensus final = Ensemble
+scores_ens = []
+for i in range(len(m_ens)):
+    for j in range(len(m_ens[i])):
+        p = m_ens[i][j] * 100
+        if p > 0.3:
             scores_ens.append(((i, j), p))
-        scores_ens.sort(key=lambda x: x[1], reverse=True)
-        if scores_ens:
-            (bi, bj), bp = scores_ens[0]
-            st.success(f"⭐ Score le plus probable (consensus) : {team_a} {bi}-{bj} {team_b} ({bp:.2f}%)")
+scores_ens.sort(key=lambda x: x[1], reverse=True)
 
-        a_win = sum(m_ens[i][j] for i in range(len(m_ens)) for j in range(len(m_ens)) if i > j) * 100
-        draw = sum(m_ens[i][i] for i in range(len(m_ens))) * 100
-        b_win = 100 - a_win - draw
-        st.subheader("📈 Probabilités 1X2 (Ensemble)")
-        st.write(f"- Victoire {team_a} : **{a_win:.2f}%**")
-        st.write(f"- Match nul : **{draw:.2f}%**")
-        st.write(f"- Victoire {team_b} : **{b_win:.2f}%**")
+if scores_ens:
+    (bi, bj), bp = scores_ens[0]
+    st.success(f"⭐ Score le plus probable (consensus) : {team_a} {bi}-{bj} {team_b} ({bp:.2f}%)")
+
+a_win = sum(m_ens[i][j] for i in range(len(m_ens)) for j in range(len(m_ens)) if i > j) * 100
+draw = sum(m_ens[i][i] for i in range(len(m_ens))) * 100
+b_win = 100 - a_win - draw
+
+st.subheader("📈 Probabilités 1X2 (Ensemble)")
+st.write(f"- Victoire {team_a} : **{a_win:.2f}%**")
+st.write(f"- Match nul : **{draw:.2f}%**")
+st.write(f"- Victoire {team_b} : **{b_win:.2f}%**")
