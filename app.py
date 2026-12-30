@@ -373,7 +373,8 @@ with st.expander("🎲 Cotes bookmakers (optionnel — prioritaire)"):
     c4, c5 = st.columns(2)
     odds_over = c4.number_input("Over 2.5", min_value=0.0, value=0.0, step=0.01)
     odds_under = c5.number_input("Under 2.5", min_value=0.0, value=0.0, step=0.01)
-m_ens = None juste avant.
+
+m_ens = None juste avant
 if st.button("Prédire le score"):
     if not team_a.strip() or not team_b.strip():
         st.warning("Saisis les noms des deux équipes.")
